@@ -1,0 +1,73 @@
+# ESPHome firmware for the Zigbee fairy light box
+# Board: Seeed XIAO nRF52840, powered by 2×AA straight into the 3V3 pin
+# Wiring and build notes: ../README.md
+#
+# Flashing: remove the batteries, plug in USB-C, double-tap reset
+# (the XIAO-BOOT drive appears), then run `esphome run fairy-light.yaml`.
+
+substitutions:
+  name: fairy-light
+  friendly_name: Fairy light
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+
+nrf52:
+  board: xiao_ble
+
+# No serial logging in normal use: saves power.
+logger:
+  level: WARN
+
+zigbee:
+  id: zb
+  model: "Fairy light"
+  power_source: BATTERY
+  # Sleepy end device: the radio only listens when it polls its parent.
+  # Commands arrive a few seconds late, which is fine for schedules.
+  sleepy: true
+  wipe_on_boot: once
+
+switch:
+  # Gate of the low-side MOSFET (AO3400A) on D0 = P0.02.
+  # After a restart (battery swap) the lights stay off.
+  - platform: gpio
+    id: lights
+    name: "Fairy light"
+    pin: P0.02
+    restore_mode: ALWAYS_OFF
+
+sensor:
+  # Supply voltage = battery voltage (2×AA directly on 3V3).
+  # Lithium AA: ~3.4 V when fresh, replace below ~2.4 V.
+  - platform: adc
+    pin: VDD
+    name: "Battery voltage"
+    unit_of_measurement: V
+    accuracy_decimals: 2
+    update_interval: 1h
+
+binary_sensor:
+  # Optional push button on D1 = P0.03 to GND (inside the box).
+  # Short press: toggle the lights. Hold 5 s: reset Zigbee and pair again.
+  - platform: gpio
+    id: button
+    pin:
+      number: P0.03
+      inverted: true
+      mode:
+        input: true
+        pullup: true
+    internal: true
+    filters:
+      - delayed_on: 30ms
+    on_click:
+      - min_length: 30ms
+        max_length: 1s
+        then:
+          - switch.toggle: lights
+      - min_length: 5s
+        max_length: 20s
+        then:
+          - zigbee.factory_reset: zb
